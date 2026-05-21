@@ -1,4 +1,4 @@
-import face_recognition
+
 import cv2
 import pickle
 import imutils
@@ -6,19 +6,32 @@ import os
 import datetime
 import time
 from multiprocessing.pool import ThreadPool
+import numpy as np
+from ultralytics import YOLO
 
 pool1 = ThreadPool(processes = 1)
 pool2 = ThreadPool(processes = 2)
 pool3 = ThreadPool(processes = 3)
 
-def recogFace(data,encoding):
-	return face_recognition.compare_faces(data["encodings"], encoding)
+def recogFace(data, encoding):
+	matches = [np.linalg.norm(e - encoding) < 1000 for e in data["encodings"]]
+	return matches
 
-def recogEncodings(rgb,boxes):
-	return face_recognition.face_encodings(rgb, boxes)
+def recogEncodings(rgb, boxes):
+	encodings = []
+	for (x1, y1, x2, y2) in boxes:
+		face_crop = rgb[y1:y2, x1:x2]
+		if face_crop.size == 0:
+			continue
+		encoding = cv2.resize(face_crop, (32, 32)).flatten()
+		encodings.append(encoding)
+	return encodings
 
 def recogLoc(rgb):
-	return face_recognition.face_locations(rgb, model = "hog")
+	model = YOLO("yolov8n.pt")
+	results = model(rgb)
+	boxes = results[0].boxes.xyxy.cpu().numpy() if len(results) > 0 else []
+	return [tuple(map(int, box[:4])) for box in boxes]
 
 
 # Load the known face and encodings

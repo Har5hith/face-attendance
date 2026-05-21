@@ -1,4 +1,4 @@
-import face_recognition
+
 import cv2
 import pickle
 import imutils
@@ -8,6 +8,8 @@ import time
 from multiprocessing.pool import ThreadPool
 from SceneChangeDetect import sceneChangeDetect
 import argparse
+import numpy as np
+from ultralytics import YOLO
 
 ap = argparse.ArgumentParser()
 ap.add_argument("-i", "--input",required = True, help = "path to input video")
@@ -21,16 +23,30 @@ pool2 = ThreadPool(processes = 2)
 pool3 = ThreadPool(processes = 3)
 
 # It returns the matchedIds of the face in the frame using known encodings
-def recogFace(data,encoding):
-	return face_recognition.compare_faces(data["encodings"], encoding)
+def recogFace(data, encoding):
+	# Simple L2 distance matching for YOLOv8 encodings
+	matches = [np.linalg.norm(e - encoding) < 1000 for e in data["encodings"]]
+	return matches
 
 # It returns the encodings values of the face in the frame 
-def recogEncodings(rgb,boxes):
-	return face_recognition.face_encodings(rgb, boxes)
+def recogEncodings(rgb, boxes):
+	encodings = []
+	for (x1, y1, x2, y2) in boxes:
+		face_crop = rgb[y1:y2, x1:x2]
+		if face_crop.size == 0:
+			continue
+		encoding = cv2.resize(face_crop, (32, 32)).flatten()
+		encodings.append(encoding)
+	return encodings
 
 # It returns the boxes of the face locations in the frame
 def recogLoc(rgb):
-	return face_recognition.face_locations(rgb, model = "hog")
+	# Use YOLOv8n for face detection
+	model = YOLO("yolov8n.pt")
+	results = model(rgb)
+	boxes = results[0].boxes.xyxy.cpu().numpy() if len(results) > 0 else []
+	# Convert to int and (x1, y1, x2, y2)
+	return [tuple(map(int, box[:4])) for box in boxes]
 
 # It returns the seconds of the Person found in the video
 def getTimeOfEntry(timeOfVideo,frameNo):
